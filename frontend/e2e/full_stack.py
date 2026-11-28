@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from pathlib import Path
 import re
 import time
 import urllib.error
@@ -27,6 +28,7 @@ BUYER_PASSWORD = f"SeatFlow-{RUN_ID}-Pass"
 EVENT_TITLE = f"SeatFlow full-stack journey {RUN_ID}"
 CREATED_EVENT_ID = ""
 CREATED_BUYER_ID = ""
+SCREENSHOT_DIR = os.getenv("SEATFLOW_E2E_SCREENSHOT_DIR")
 
 
 def api(method: str, path: str, *, payload: dict[str, Any] | None = None,
@@ -53,6 +55,13 @@ def api(method: str, path: str, *, payload: dict[str, Any] | None = None,
 def check(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
+
+
+def capture(page: Any, name: str) -> None:
+    if SCREENSHOT_DIR:
+        target = Path(SCREENSHOT_DIR)
+        target.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(target / f"{name}.png"), full_page=True)
 
 
 def run_browser_journey() -> tuple[str, str, str, str]:
@@ -85,9 +94,11 @@ def run_browser_journey() -> tuple[str, str, str, str]:
             page.wait_for_url(re.compile(r".*/events/[0-9a-f-]+$"))
             event_id = page.url.rsplit("/", 1)[-1]
             CREATED_EVENT_ID = event_id
+            page.get_by_role("heading", name=EVENT_TITLE).wait_for()
             event = api("GET", f"/api/events/{event_id}")
             check(event["title"] == EVENT_TITLE and event["available"] == 1,
                   "Organizer event creation did not persist to the API database")
+            capture(page, "event-created")
 
             # Sign out and register a separate customer through the frontend.
             page.get_by_role("button", name="Sign out").click()
@@ -112,6 +123,7 @@ def run_browser_journey() -> tuple[str, str, str, str]:
             page.get_by_role("button", name="Hold my seats").click()
             page.wait_for_url(f"{WEB_URL}/my-holds")
             page.get_by_role("timer").wait_for()
+            capture(page, "active-hold")
             hold_list = api("GET", "/api/me/holds", token=buyer_token)
             hold = next(item for item in hold_list if item["event_id"] == event_id)
             hold_id = hold["id"]
@@ -129,6 +141,7 @@ def run_browser_journey() -> tuple[str, str, str, str]:
             page.on("request", capture_confirmation)
             page.get_by_role("button", name="Confirm booking").click()
             page.get_by_role("heading", name="Your seat is accounted for.").wait_for()
+            capture(page, "booking-confirmed")
             confirmation = api("GET", "/api/me/bookings", token=buyer_token)
             booking = next(item for item in confirmation if item["event_id"] == event_id)
             booking_id = booking["id"]
@@ -150,6 +163,7 @@ def run_browser_journey() -> tuple[str, str, str, str]:
             page.once("dialog", lambda dialog: dialog.accept())
             page.get_by_role("button", name="Cancel booking").click()
             page.get_by_text("Booking cancelled. Its seats are available again.").wait_for()
+            capture(page, "booking-cancelled")
             final_inventory = api("GET", f"/api/events/{event_id}/availability")
             check(final_inventory["available"] == 1 and final_inventory["confirmed_bookings"] == 0,
                   "Booking cancellation did not return the seat to available inventory")
