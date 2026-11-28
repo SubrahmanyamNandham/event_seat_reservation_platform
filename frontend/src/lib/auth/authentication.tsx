@@ -1,4 +1,4 @@
-import { api } from "../client"
+﻿import { api } from "../client"
 import type { ApiResponse } from "../client"
 
 export interface RegisterData {
@@ -58,7 +58,7 @@ export const getCurrentUserId = async (token: string): Promise<string | null> =>
 
 export const logout = async () => {
   await api().post("/api/auth/login", {}, {
-    headers: { Authorization: "Bearer " + localStorage.getItem("seatflow-token") }
+    headers: { Authorization: "Bearer " + sessionStorage.getItem("seatflow-token") }
   })
-  localStorage.removeItem("seatflow-token")
+  sessionStorage.removeItem("seatflow-token")
 }

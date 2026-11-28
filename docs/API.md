@@ -62,7 +62,7 @@ Base path: `/api`. All request/response bodies are JSON. `Content-Type: applicat
 
 ## Schemas (summary)
 
-**Register request:** `{ email, password, role? }` → **response:** `{ id, email, role, created_at }`
+**Register request:** `{ full_name?, email, password }` → **response:** `{ id, email, role, created_at }`. Public signup always assigns `USER`; organizer roles are provisioned server-side.
 **Login request:** `{ email, password }` → **response:** `{ access_token, token_type }`
 **Create event request:** `{ title, description?, capacity, starts_at?, ends_at? }`
 → **response:** event + `available` count.
@@ -70,7 +70,7 @@ Base path: `/api`. All request/response bodies are JSON. `Content-Type: applicat
 **Create hold request:** `{ quantity, ttl_seconds? }` → **response:** hold `{ id, event_id, user_id,
 quantity, status, expires_at }`.
 **Confirm request:** (body may be empty or `{ quantity? }`) + `Idempotency-Key` header →
-**response:** booking `{ id, hold_id, user_id, event_id, quantity, status, confirmed_at }`.
+**response:** booking `{ id, hold_id, user_id, event_id, event_title, event_starts_at, quantity, status, confirmed_at }`.
 **Hold/booking list responses:** arrays of the respective objects.
 
 ## Validation errors

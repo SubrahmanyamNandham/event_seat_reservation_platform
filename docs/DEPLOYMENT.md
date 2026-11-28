@@ -26,8 +26,12 @@ PostgreSQL 18 dev cluster is provisioned at `d:\Event_reservation_platform\.dev\
 - Database: Managed PostgreSQL.
 - Redis: optional (rate limiting / caching), never authoritative.
 - Worker: separate backend process running `app.workers.expiration_worker`.
-- `docker-compose.yml` is the service blueprint (postgres, backend, worker, optional redis).
-- Compose runs Alembic once in a migration service before starting the API and worker.
+- `docker-compose.yml` starts PostgreSQL, runs Alembic once, then starts the API, expiration worker,
+  and Nginx-served frontend. The frontend proxies `/api` to the backend on the Compose network.
+- Docker is not installed in the development environment, so this Compose topology has not been
+  run or verified locally.
+- Vercel builds must set `VITE_API_URL` to the deployed API origin. Configure the backend CORS
+  allowlist to include the deployed frontend origin.
 - Authentication rate limits are shared across API replicas through PostgreSQL.
 - Before `docker compose up`, set `POSTGRES_PASSWORD`, a Compose-network `DATABASE_URL`, a unique
   `JWT_SECRET` with at least 32 characters, and explicit `CORS_ORIGINS`.
@@ -35,7 +39,7 @@ PostgreSQL 18 dev cluster is provisioned at `d:\Event_reservation_platform\.dev\
 ## Environment variables
 
 `DATABASE_URL`, `JWT_SECRET`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `HOLD_TTL_SECONDS`
-(default 120), `MAX_HOLD_QUANTITY`, `EXPIRATION_BATCH_SIZE`, `EXPIRATION_POLL_SECONDS`,
+(default 120), `MAX_HOLD_TTL_SECONDS` (default 3600), `MAX_HOLD_QUANTITY`, `EXPIRATION_BATCH_SIZE`, `EXPIRATION_POLL_SECONDS`,
 `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `AUTH_LOGIN_RATE_LIMIT`, `AUTH_REGISTER_RATE_LIMIT`,
 `ENVIRONMENT`, `LOG_LEVEL`, and `CORS_ORIGINS`.
 
@@ -46,4 +50,4 @@ Alembic (`backend/alembic.ini`, `backend/migrations/`). Run `alembic upgrade hea
 ## CI
 
 `.github/workflows/ci.yml`: backend (Python 3.12 + Postgres 18 service: install, migrate, test)
-and frontend (Node 24: install, typecheck).
+and frontend (Node 24: install, strict typecheck/build, unit tests).

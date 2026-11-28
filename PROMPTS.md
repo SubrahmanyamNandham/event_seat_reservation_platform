@@ -6,7 +6,7 @@ Genuine, dated entries documenting AI suggestions, mistakes, corrections, verifi
 
 ## 2026-11-28 — Phase 1: Repository & environment inspection
 
-**Context:** Greenfield SeatFlow repository. Empty git repo on `main`, no commits yet. No git user.name/user.email configured.
+**Context:** SeatFlow workspace on `main` with no commits at the time of inspection. A global Git author identity is configured; the earlier note that it was absent was incorrect.
 
 **Findings:**
 - OS: Windows (win32). Working directory: `d:\Event_reservation_platform`.
@@ -29,7 +29,7 @@ Genuine, dated entries documenting AI suggestions, mistakes, corrections, verifi
 
 **Mistakes/corrections:** None yet.
 
-**Git commits:** None yet. First commit will include the Phase 1+2 skeleton and design docs.
+**Git commits:** None. The user requested to retain commit control and will create commits manually.
 
 **Approval:** The user approved the proposed Phase 2 database and transaction design on 2026-11-28.
 
@@ -97,7 +97,31 @@ build exposed that mismatch; the config was changed to instantiate the plugin in
 
 **Verification:** `npm run build` completed successfully.
 
-**Commit:** `75dec4e` (local snapshot; no Git remote is configured).
+**Commit:** Not created. The user will commit manually.
+
+## 2026-11-28 — Full-stack integration and CI verification
+
+**Asked:** Complete any missing parts of the account, event, browse, hold, confirmation, cancellation,
+inventory, and authorization challenge, and test the frontend against the real backend.
+
+**Implemented:** Added a Playwright/Chromium browser journey that creates a published event through
+the organizer UI, registers a customer, browses, reserves, confirms, retries with the original
+idempotency key, cancels, and checks the resulting PostgreSQL inventory. Added a disposable test
+organizer seed helper and a PostgreSQL-backed CI job. Split the frontend's dependency chunks. Made
+the backend test database configurable so CI runs concurrency tests against its isolated PostgreSQL
+service instead of a hard-coded local port.
+
+**Mistakes found and corrected:** The first browser script used two button/link labels that did not
+match the live UI; Chromium exposed both, and the selectors were corrected. The first CI test setup
+also mapped PostgreSQL to port 5432 while `conftest.py` still hard-coded 5433; the test fixture now
+uses `TEST_DATABASE_URL`, with CI pointing it at the dedicated test database.
+
+**Verification:** 27 backend tests passed against local PostgreSQL. The Chromium end-to-end journey
+passed against a separate disposable PostgreSQL database. Frontend typecheck, production build, and
+3 countdown tests passed. Docker and public deployment remain unverified because Docker and hosting
+credentials are unavailable in this environment.
+
+**Commit:** Not created. The user will commit manually.
 
 ## 2026-11-28 — Hard-gate review before frontend polish
 
@@ -119,7 +143,7 @@ absent was inaccurate. The repository had no commits or remote at that point.
 `python -m alembic upgrade head` and `python -m compileall -q app tests` also completed. The suite
 reported deprecation and cache warnings; no failures.
 
-**Commit:** `75dec4e` (local snapshot; no Git remote is configured).
+**Commit:** Not created. The user will commit manually.
 
 ## 2026-11-28 — PostgreSQL confirmation and ownership checks
 
@@ -135,4 +159,4 @@ be presented as hosted GitHub links. No deployment or public repository is claim
 **Verification:** PostgreSQL test suite **27 passed**; Alembic was already at head and reported no
 pending upgrade; Python compilation passed.
 
-**Commit:** `75dec4e` (local snapshot; no Git remote is configured).
+**Commit:** Not created. The user will commit manually.

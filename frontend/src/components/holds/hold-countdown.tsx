@@ -17,18 +17,20 @@ export function HoldCountdown({ expiresAt, onExpire }: HoldCountdownProps) {
   useEffect(() => {
     const expiresAtMs = Date.parse(expiresAt)
     let notified = false
+    let timer: number | undefined
     const update = () => {
       const next = Math.max(0, expiresAtMs - Date.now())
       setRemainingMs(next)
       if (next === 0 && !notified) {
         notified = true
         expireCallback.current?.()
+        if (timer !== undefined) window.clearInterval(timer)
       }
     }
 
     update()
-    const timer = window.setInterval(update, 1000)
-    return () => window.clearInterval(timer)
+    if (expiresAtMs > Date.now()) timer = window.setInterval(update, 1000)
+    return () => { if (timer !== undefined) window.clearInterval(timer) }
   }, [expiresAt])
 
   const totalSeconds = Math.ceil(remainingMs / 1000)

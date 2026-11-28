@@ -4,17 +4,20 @@ import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
-# Force test database before any app modules are imported
-os.environ["DATABASE_URL"] = "postgresql+asyncpg://seatflow@127.0.0.1:5433/seatflow_test"
-os.environ["TEST_DATABASE_URL"] = "postgresql+asyncpg://seatflow@127.0.0.1:5433/seatflow_test"
+# Force an explicitly configured test database before any app modules are imported.
+# Local development defaults to its isolated port-5433 test database; CI passes its service URL.
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql+asyncpg://seatflow@127.0.0.1:5433/seatflow_test",
+)
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["TEST_DATABASE_URL"] = TEST_DATABASE_URL
 
 from app.core.config import settings  # noqa: E402
 from app.db.session import Base  # noqa: E402
 import app.models.rate_limit  # noqa: E402,F401
 import app.db.session as db_session_mod  # noqa: E402
 import app.services.reservation as reservation_mod  # noqa: E402
-
-TEST_DATABASE_URL = "postgresql+asyncpg://seatflow@127.0.0.1:5433/seatflow_test"
 
 test_engine = create_async_engine(
     TEST_DATABASE_URL, echo=False, pool_size=20, max_overflow=10

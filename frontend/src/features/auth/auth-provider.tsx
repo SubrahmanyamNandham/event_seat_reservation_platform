@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react"
+﻿import { createContext, useContext, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getCurrentUserId } from "../lib/auth"
 
@@ -26,19 +26,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     const loadSession = async () => {
       try {
-        const token = localStorage.getItem("seatflow-token")
+        const token = sessionStorage.getItem("seatflow-token")
         if (token) {
           const userId = await getCurrentUserId(token)
           if (userId) {
             setUserId(userId)
           } else {
             setUserId(null)
-            localStorage.removeItem("seatflow-token")
+            sessionStorage.removeItem("seatflow-token")
           }
         }
       } catch (error) {
         console.error("Auth session load error", error)
-        localStorage.removeItem("seatflow-token")
+        sessionStorage.removeItem("seatflow-token")
         setUserId(null)
       } finally {
         setIsLoading(false)
@@ -53,7 +53,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const validatedId = await getCurrentUserId(token)
       if (validatedId) {
         setUserId(validatedId)
-        localStorage.setItem("seatflow-token", token)
+        sessionStorage.setItem("seatflow-token", token)
       }
     } catch (error) {
       console.error("Auth login error", error)
@@ -62,7 +62,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const logout = () => {
     setUserId(null)
-    localStorage.removeItem("seatflow-token")
+    sessionStorage.removeItem("seatflow-token")
     navigate("/auth/login", { replace: true })
   }
 

@@ -1,4 +1,4 @@
-import { useState } from "react"
+﻿import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { login } from "../../lib/auth/authentication"
 import { Input, Button } from "@/components/ui"
@@ -14,7 +14,7 @@ export const LoginPage = () => {
     setError("")
     try {
       const response = await login({ email, password })
-      localStorage.setItem("seatflow-token", response.token)
+      sessionStorage.setItem("seatflow-token", response.token)
       navigate("/events", { replace: true })
     } catch (err: any) {
       setError(err.message || "Login failed")

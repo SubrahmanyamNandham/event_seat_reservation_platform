@@ -10,6 +10,7 @@ class BookingOut(BaseModel):
     user_id: UUID
     event_id: UUID
     event_title: str | None = None
+    event_starts_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
     quantity: int
     status: str

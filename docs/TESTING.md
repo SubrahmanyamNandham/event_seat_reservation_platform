@@ -6,9 +6,10 @@ test database is a separate schema/database provisioned from the dev cluster on 
 ## Test layout
 
 - `backend/tests/unit/` — services, repositories, schema validation (fast, real DB).
-- `backend/tests/integration/` — full API flows via HTTPX against a test FastAPI app + real DB.
 - `backend/tests/concurrency/` — concurrency scenarios G1–G5 + additional cases (real DB).
 - `backend/tests/security/` — authorization, password hashing, JWT, ownership checks.
+- `frontend/src/components/holds/hold-countdown.test.tsx` — countdown and expiry component tests.
+- `frontend/e2e/full_stack.py` — Chromium journey through React, FastAPI, and disposable PostgreSQL.
 
 ## Concurrency scenarios (verified against PostgreSQL after each run)
 
@@ -62,3 +63,25 @@ pytest
 
 Concurrency tests launch many asyncio/threaded clients against the same event and assert the
 invariant query result directly in PostgreSQL.
+
+## Full-stack browser journey
+
+Run this against a **disposable PostgreSQL database**. The browser script creates a temporary
+organizer, customer, event, hold, and booking, then deletes only the records it created. Set
+`DATABASE_URL` to the same database for the API and seed command, and set
+`SEATFLOW_E2E_DATABASE_URL` to that database for cleanup.
+
+1. Install Playwright's Python package and Chromium: `python -m pip install playwright` and
+   `python -m playwright install chromium`.
+2. Run Alembic migrations against the disposable database.
+3. Set `SEATFLOW_E2E_ORGANIZER_EMAIL` and `SEATFLOW_E2E_ORGANIZER_PASSWORD`, then run
+   `python tests/e2e_seed.py` from `backend/` to provision the temporary organizer.
+4. Start FastAPI and the Vite development server, with the API on port 8000 and frontend on port
+   5173.
+5. From `frontend/`, run `python e2e/full_stack.py` with `SEATFLOW_E2E_DATABASE_URL` and the
+   organizer credentials set.
+
+The journey creates an event in the organizer UI, registers a customer, browses server availability,
+places a hold, confirms it, retries confirmation with the captured original idempotency key, cancels
+the booking, and verifies PostgreSQL-backed inventory returned to capacity. CI runs this journey
+in Chromium against its own PostgreSQL service.

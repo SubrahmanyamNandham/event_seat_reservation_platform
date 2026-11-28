@@ -415,7 +415,7 @@ async def get_user_hold(session: AsyncSession, hold_id: UUID, user_id: UUID) -> 
 async def get_user_booking(session: AsyncSession, booking_id: UUID, user_id: UUID) -> BookingOut:
     """Return one booking only when it belongs to the authenticated user."""
     result = await session.execute(
-        select(Booking, Event.title, Hold.expires_at)
+        select(Booking, Event.title, Event.starts_at, Hold.expires_at)
         .join(Event, Event.id == Booking.event_id)
         .join(Hold, Hold.id == Booking.hold_id)
         .where(Booking.id == booking_id, Booking.user_id == user_id)
@@ -426,9 +426,9 @@ async def get_user_booking(session: AsyncSession, booking_id: UUID, user_id: UUI
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "BOOKING_NOT_FOUND", "message": "Booking not found."},
         )
-    booking, event_title, expires_at = row
+    booking, event_title, event_starts_at, expires_at = row
     return BookingOut.model_validate(booking).model_copy(
-        update={"event_title": event_title, "expires_at": expires_at}
+        update={"event_title": event_title, "event_starts_at": event_starts_at, "expires_at": expires_at}
     )
 
 
@@ -503,7 +503,7 @@ async def list_user_holds(session: AsyncSession, user_id: UUID):
 
 async def list_user_bookings(session: AsyncSession, user_id: UUID):
     result = await session.execute(
-        select(Booking, Event.title, Hold.expires_at)
+        select(Booking, Event.title, Event.starts_at, Hold.expires_at)
         .join(Event, Event.id == Booking.event_id)
         .join(Hold, Hold.id == Booking.hold_id)
         .where(Booking.user_id == user_id)
@@ -511,8 +511,8 @@ async def list_user_bookings(session: AsyncSession, user_id: UUID):
     )
     return [
         BookingOut.model_validate(booking).model_copy(
-            update={"event_title": event_title, "expires_at": expires_at}
+            update={"event_title": event_title, "event_starts_at": event_starts_at, "expires_at": expires_at}
         )
-        for booking, event_title, expires_at in result.all()
+        for booking, event_title, event_starts_at, expires_at in result.all()
     ]
 
