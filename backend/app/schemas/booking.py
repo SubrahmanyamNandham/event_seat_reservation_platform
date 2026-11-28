@@ -1,7 +1,7 @@
 from uuid import UUID
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class BookingOut(BaseModel):
@@ -13,6 +13,7 @@ class BookingOut(BaseModel):
     event_starts_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
     quantity: int
+    seat_numbers: list[str] = Field(default_factory=list)
     status: str
     confirmed_at: datetime
     cancelled_at: Optional[datetime] = None

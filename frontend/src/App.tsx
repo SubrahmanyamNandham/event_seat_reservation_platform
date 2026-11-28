@@ -27,11 +27,13 @@ type EventRecord = {
 }
 type Hold = {
   id: string; event_id: string; event_title: string | null; user_id: string; quantity: number
+  seat_numbers: string[]
   status: "ACTIVE" | "CONFIRMED" | "CANCELLED" | "EXPIRED"; expires_at: string
   confirmed_at: string | null; cancelled_at: string | null; created_at: string
 }
 type Booking = {
   id: string; hold_id: string; event_id: string; event_title: string | null; quantity: number
+  seat_numbers: string[]
   status: "CONFIRMED" | "CANCELLED"; confirmed_at: string; cancelled_at: string | null
   expires_at: string | null; event_starts_at: string | null; created_at: string
 }
@@ -306,11 +308,12 @@ function EventPage() {
   })
   const { data: availability, error: availabilityError } = useQuery({
     queryKey: ["availability", eventId],
-    queryFn: () => request<{ available: number }>(`/api/events/${eventId}/availability`),
+    queryFn: () => request<{ available: number; occupied_seats: string[] }>(`/api/events/${eventId}/availability`),
     enabled: Boolean(eventId),
     refetchInterval: 15_000,
   })
-  const [quantity, setQuantity] = useState(1)
+  const [selectedSeats, setSelectedSeats] = useState<string[]>([])
+  const [seatPage, setSeatPage] = useState(0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
@@ -326,7 +329,7 @@ function EventPage() {
   async function reserve(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(""); setMessage("")
     try {
-      await request<Hold>(`/api/events/${eventId}/holds`, { method: "POST", body: JSON.stringify({ quantity }) })
+      await request<Hold>(`/api/events/${eventId}/holds`, { method: "POST", body: JSON.stringify({ quantity: selectedSeats.length, seat_numbers: selectedSeats }) })
       setMessage("Your seats are held for a short time.")
       await refresh()
       await queryClient.invalidateQueries({ queryKey: ["my-holds"] })
@@ -336,6 +339,18 @@ function EventPage() {
       await refresh()
     }
     finally { setBusy(false) }
+  }
+
+  function toggleSeat(seat: string) {
+    setError("")
+    setSelectedSeats((current) => {
+      if (current.includes(seat)) return current.filter((item) => item !== seat)
+      if (current.length >= 10) {
+        setError("Choose up to 10 seats per reservation.")
+        return current
+      }
+      return [...current, seat]
+    })
   }
 
   async function updateEvent(e: FormEvent<HTMLFormElement>) {
@@ -388,6 +403,11 @@ function EventPage() {
   if (eventError && !event) return <Notice message={eventError instanceof Error ? eventError.message : "Event could not be loaded."} />
   if (!event) return <NotFoundPage />
   const seatsAvailable = availability?.available ?? event.available
+  const occupiedSeats = new Set(availability?.occupied_seats ?? [])
+  const seatsPerPage = 100
+  const seatPageCount = Math.max(1, Math.ceil(event.capacity / seatsPerPage))
+  const seatStart = seatPage * seatsPerPage
+  const visibleSeats = Array.from({ length: Math.min(seatsPerPage, event.capacity - seatStart) }, (_, index) => seatLabel(seatStart + index))
   const ownsEvent = user?.id === event.organizer_id
   const start = event.starts_at ? new Date(event.starts_at).toLocaleString() : "To be announced"
   return <>
@@ -407,10 +427,23 @@ function EventPage() {
         <h2>Save your spot</h2><p className="muted">Your hold reserves seats while you complete your plans.</p><p className="help-text">Availability can change. SeatFlow checks inventory again when you request a hold.</p>
         {error && <Notice message={error} />}{message && <Notice message={message} success />}
         {event.status === "PUBLISHED" && seatsAvailable > 0 ? <form className="reservation-form" onSubmit={reserve}>
-          <div className="field"><label htmlFor="quantity">Number of seats</label><input id="quantity" type="number" min={1} max={Math.min(10, seatsAvailable)} value={quantity} onChange={e => setQuantity(Math.max(1, Number(e.target.value)))} /></div>
-          <button className="button full-width" disabled={busy || !user}>{busy ? "Reserving…" : user ? "Hold my seats" : "Sign in to reserve"}</button>
+          <div className="seat-map" aria-label="Choose your seats">
+            <div className="screen"><span>STAGE / SCREEN</span></div>
+            <div className="seat-legend"><span><i className="seat-dot available" /> Available</span><span><i className="seat-dot selected" /> Selected</span><span><i className="seat-dot occupied" /> Reserved</span></div>
+            <div className="seat-grid" role="group" aria-label={`Seats ${seatStart + 1} through ${seatStart + visibleSeats.length}`}>
+              {visibleSeats.map((seat) => {
+                const occupied = occupiedSeats.has(seat)
+                const selected = selectedSeats.includes(seat)
+                const seatState = selected && occupied ? "selected conflict" : selected ? "selected" : occupied ? "occupied" : "available"
+                return <button key={seat} type="button" className={`seat ${seatState}`} disabled={occupied && !selected} aria-pressed={selected} aria-label={`Seat ${seat}${occupied ? ", reserved" : ", available"}${selected ? ", selected, activate to remove" : ""}`} onClick={() => toggleSeat(seat)}>{seat}</button>
+              })}
+            </div>
+            {seatPageCount > 1 && <div className="seat-pagination"><button type="button" className="button secondary small" disabled={!seatPage} onClick={() => setSeatPage((page) => page - 1)}>Previous seats</button><span>Section {seatPage + 1} of {seatPageCount}</span><button type="button" className="button secondary small" disabled={seatPage + 1 >= seatPageCount} onClick={() => setSeatPage((page) => page + 1)}>More seats</button></div>}
+          </div>
+          <p className="selected-seat-summary" aria-live="polite">{selectedSeats.length ? `Selected: ${selectedSeats.slice().sort().join(", ")}` : "Select seats on the map to continue."}</p>
+          <button className="button full-width" disabled={busy || !user || selectedSeats.length === 0}>{busy ? "Reserving…" : user ? `Hold ${selectedSeats.length || "selected"} seat${selectedSeats.length === 1 ? "" : "s"}` : "Sign in to reserve"}</button>
           {!user && <p className="help-text">Create an account or sign in to reserve.</p>}
-          <p className="help-text">You can hold up to 10 seats per reservation.</p>
+          <p className="help-text">Choose up to 10 seats. The server validates your exact selection.</p>
         </form> : <p className="sold-out">{event.status === "PUBLISHED" ? "This event is fully reserved right now." : "This event is not accepting reservations."}</p>}
       </aside>
     </div>
@@ -661,7 +694,7 @@ function MyHoldsPage() {
         : holds.length ? <div className="list">{holds.map((hold) => <article className="card reservation-card" key={hold.id}>
           <div>
             <h3><Link to={`/events/${hold.event_id}`}>{hold.event_title || "Event reservation"}</Link></h3>
-            <p>{hold.quantity} {hold.quantity === 1 ? "seat" : "seats"} · Reserved {formatDate(hold.created_at)}</p>
+            <p>{hold.quantity} {hold.quantity === 1 ? "seat" : "seats"} · {hold.seat_numbers?.join(", ") || "Seats assigned"} · Reserved {formatDate(hold.created_at)}</p>
             <p>Expires {formatDate(hold.expires_at)}</p>
             {hold.status === "ACTIVE" && <HoldCountdown expiresAt={hold.expires_at} onExpire={() => { setExpiredIds((current) => new Set(current).add(hold.id)); void refreshReservationData(hold.event_id) }} />}
           </div>
@@ -791,7 +824,7 @@ function MyBookingsPage() {
   const renderGroup = (title: string, items: Booking[]) => items.length > 0 && <section className="booking-group" aria-label={title}>
     <div className="section-head"><div><h2>{title}</h2><p>{items.length} {items.length === 1 ? "booking" : "bookings"}</p></div></div>
     <div className="list">{items.map((booking) => <article className="card reservation-card" key={booking.id}>
-      <div><h3>{booking.event_title || "Event booking"}</h3><p>{booking.quantity} {booking.quantity === 1 ? "seat" : "seats"} · Confirmed {formatDate(booking.confirmed_at)}</p>{booking.event_starts_at && <p>Event date {formatDate(booking.event_starts_at)}</p>}<p>Reference {booking.id.slice(0, 8).toUpperCase()}</p></div>
+      <div><h3>{booking.event_title || "Event booking"}</h3><p>{booking.quantity} {booking.quantity === 1 ? "seat" : "seats"} · {booking.seat_numbers?.join(", ") || "Seats assigned"} · Confirmed {formatDate(booking.confirmed_at)}</p>{booking.event_starts_at && <p>Event date {formatDate(booking.event_starts_at)}</p>}<p>Reference {booking.id.slice(0, 8).toUpperCase()}</p></div>
       <div className="reservation-actions"><span className={`badge ${booking.status.toLowerCase()}`}>{booking.status}</span>{booking.status === "CONFIRMED" && <button className="button danger small" disabled={busyId === booking.id} onClick={() => void cancel(booking)}>{busyId === booking.id ? "Cancelling…" : "Cancel booking"}</button>}</div>
     </article>)}</div>
   </section>
@@ -829,7 +862,7 @@ function BookingConfirmationPage() {
     <p className="muted">Confirmation is based on the booking returned by SeatFlow.</p>
     <div className="confirmation-reference"><span>Booking reference</span><strong>{booking.id.toUpperCase()}</strong></div>
     <div className="stat"><span>Event</span><strong>{booking.event_title || "Event booking"}</strong></div>
-    <div className="stat"><span>Seats</span><strong>{booking.quantity}</strong></div>
+    <div className="stat"><span>Seats</span><strong>{booking.seat_numbers?.join(", ") || booking.quantity}</strong></div>
     <div className="stat"><span>Confirmed</span><strong>{formatDate(booking.confirmed_at)}</strong></div>
     <div className="confirmation-actions"><Link className="button" to="/my-bookings">View my bookings</Link><Link className="button secondary" to="/events">Browse events</Link></div>
   </section>
@@ -899,6 +932,15 @@ function Notice({ message, success = false }: { message: string; success?: boole
 function SignInPrompt({ title, copy }: { title: string; copy: string }) { return <div className="card empty"><h2>{title}</h2><p>{copy}</p><Link className="button" to="/login">Sign in</Link></div> }
 function EmptyState({ title, copy, href, action }: { title: string; copy: string; href: string; action: string }) { return <div className="card empty"><h2>{title}</h2><p>{copy}</p><Link className="button secondary" to={href}>{action}</Link></div> }
 function formatDate(value: string | null | undefined) { return value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Not set" }
+function seatLabel(index: number) {
+  let row = Math.floor(index / 10)
+  let label = ""
+  while (row >= 0) {
+    label = String.fromCharCode(65 + (row % 26)) + label
+    row = Math.floor(row / 26) - 1
+  }
+  return `${label}${index % 10 + 1}`
+}
 function toDateTimeLocal(value: string | null | undefined) {
   if (!value) return ""
   const date = new Date(value)

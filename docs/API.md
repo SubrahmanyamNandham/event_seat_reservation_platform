@@ -66,11 +66,13 @@ Base path: `/api`. All request/response bodies are JSON. `Content-Type: applicat
 **Login request:** `{ email, password }` → **response:** `{ access_token, token_type }`
 **Create event request:** `{ title, description?, capacity, starts_at?, ends_at? }`
 → **response:** event + `available` count.
-**Availability response:** `{ event_id, capacity, active_holds, confirmed_bookings, available }`
-**Create hold request:** `{ quantity, ttl_seconds? }` → **response:** hold `{ id, event_id, user_id,
-quantity, status, expires_at }`.
+**Availability response:** `{ event_id, capacity, active_holds, confirmed_bookings, available, occupied_seats }`.
+**Create hold request:** `{ seat_numbers, quantity?, ttl_seconds? }` → **response:** hold `{ id,
+event_id, user_id, quantity, seat_numbers, status, expires_at }`. `seat_numbers` must be unique and
+currently available; the server validates the exact selection while holding the event inventory lock.
+Legacy quantity-only clients are assigned the next available seat labels by the server.
 **Confirm request:** (body may be empty or `{ quantity? }`) + `Idempotency-Key` header →
-**response:** booking `{ id, hold_id, user_id, event_id, event_title, event_starts_at, quantity, status, confirmed_at }`.
+**response:** booking `{ id, hold_id, user_id, event_id, event_title, event_starts_at, quantity, seat_numbers, status, confirmed_at }`.
 **Hold/booking list responses:** arrays of the respective objects.
 
 ## Validation errors
@@ -78,6 +80,7 @@ quantity, status, expires_at }`.
 - `quantity <= 0` → 400/422 "quantity must be positive"
 - `quantity > capacity` → 409 "quantity exceeds capacity"
 - insufficient available inventory → 409 "insufficient inventory"
+- a requested seat was claimed by another user → 409 `SEATS_UNAVAILABLE`; refresh availability and choose again
 - hold not ACTIVE or not owned → 403/409 "cannot confirm/cancel this hold"
 - idempotency key reused with different payload → 409 "idempotency key conflict"
 

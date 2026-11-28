@@ -22,6 +22,9 @@ class Hold(Base):
         sa.UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False, index=True
     )
     quantity: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    seat_numbers: Mapped[list[str]] = mapped_column(
+        sa.JSON, nullable=False, default=list, server_default=sa.text("'[]'"),
+    )
     status: Mapped[str] = mapped_column(
         sa.Text, nullable=False, default="ACTIVE", server_default="ACTIVE", index=True
     )

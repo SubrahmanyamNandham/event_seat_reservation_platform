@@ -120,7 +120,8 @@ def run_browser_journey() -> tuple[str, str, str, str]:
             page.goto(f"{WEB_URL}/events", wait_until="networkidle")
             page.get_by_role("link", name=re.compile(re.escape(EVENT_TITLE))).click()
             page.get_by_role("heading", name=EVENT_TITLE).wait_for()
-            page.get_by_role("button", name="Hold my seats").click()
+            page.get_by_role("button", name="Seat A1, available").click()
+            page.get_by_role("button", name="Hold 1 seat").click()
             page.wait_for_url(f"{WEB_URL}/my-holds")
             page.get_by_role("timer").wait_for()
             capture(page, "active-hold")
@@ -129,6 +130,7 @@ def run_browser_journey() -> tuple[str, str, str, str]:
             hold_id = hold["id"]
             check(hold["status"] == "ACTIVE" and hold["expires_at"],
                   "The UI hold was not stored with an authoritative expiration")
+            check(hold["seat_numbers"] == ["A1"], "The hold did not preserve the seats selected in the UI")
             check(api("GET", f"/api/events/{event_id}/availability")["available"] == 0,
                   "Creating a hold did not reserve the last seat in PostgreSQL")
 
@@ -145,6 +147,7 @@ def run_browser_journey() -> tuple[str, str, str, str]:
             confirmation = api("GET", "/api/me/bookings", token=buyer_token)
             booking = next(item for item in confirmation if item["event_id"] == event_id)
             booking_id = booking["id"]
+            check(booking["seat_numbers"] == ["A1"], "The booking did not preserve its selected seat")
             idempotency_key = confirmation_request.get("idempotency-key")
             check(bool(idempotency_key), "Confirmation did not send its idempotency key")
 
@@ -187,7 +190,8 @@ async def cleanup(event_id: str, buyer_id: str, organizer_email: str) -> None:
             await connection.execute("DELETE FROM events WHERE id = $1::uuid", event_id)
         if buyer_id:
             await connection.execute("DELETE FROM users WHERE id = $1::uuid", buyer_id)
-        await connection.execute("DELETE FROM users WHERE email = $1", organizer_email)
+        if os.getenv("SEATFLOW_E2E_KEEP_ORGANIZER") != "1":
+            await connection.execute("DELETE FROM users WHERE email = $1", organizer_email)
     finally:
         await connection.close()
 

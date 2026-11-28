@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
@@ -42,6 +42,7 @@ from app.schemas.hold import HoldOut
 from app.schemas.booking import BookingOut
 from app.schemas.event import AvailabilityOut
 from app.services.inventory import database_time, expire_event_holds, inventory_snapshot
+from app.services.seating import seat_index, seat_label
 
 
 def _transition_detail(message: str) -> dict[str, str]:
@@ -85,7 +86,39 @@ async def _inventory_check(
 # ---------------------------------------------------------------- holds
 
 
-async def create_hold(event_id: UUID, user_id: UUID, quantity: int, ttl_seconds: int | None, session: AsyncSession | None = None) -> HoldOut:
+async def _occupied_seats(session: AsyncSession, event_id: UUID, now: datetime, capacity: int) -> set[str]:
+    rows = await session.execute(
+        select(Hold.seat_numbers, Hold.quantity)
+        .outerjoin(Booking, Booking.hold_id == Hold.id)
+        .where(
+            Hold.event_id == event_id,
+            or_(
+                and_(Hold.status == "ACTIVE", Hold.expires_at > now),
+                and_(Hold.status == "CONFIRMED", Booking.status == "CONFIRMED"),
+            ),
+        )
+    )
+    occupied: set[str] = set()
+    legacy_count = 0
+    for labels, quantity in rows.all():
+        if labels:
+            occupied.update(labels)
+        else:
+            legacy_count += quantity
+    for index in range(capacity):
+        if legacy_count <= 0:
+            break
+        label = seat_label(index)
+        if label not in occupied:
+            occupied.add(label)
+            legacy_count -= 1
+    return occupied
+
+
+async def create_hold(
+    event_id: UUID, user_id: UUID, quantity: int | None, ttl_seconds: int | None,
+    session: AsyncSession | None = None, seat_numbers: list[str] | None = None,
+) -> HoldOut:
     ttl = settings.HOLD_TTL_SECONDS if ttl_seconds is None else ttl_seconds
 
     async def fn(session: AsyncSession):
@@ -112,7 +145,11 @@ async def create_hold(event_id: UUID, user_id: UUID, quantity: int, ttl_seconds:
                 },
             )
 
-        if quantity <= 0 or quantity > settings.MAX_HOLD_QUANTITY:
+        requested_seats = list(seat_numbers or [])
+        if requested_seats and len(set(requested_seats)) != len(requested_seats):
+            raise HTTPException(status_code=422, detail={"code": "DUPLICATE_SEAT", "message": "Each seat can only be selected once."})
+        requested_quantity = len(requested_seats) if requested_seats else quantity
+        if requested_quantity is None or requested_quantity <= 0 or requested_quantity > settings.MAX_HOLD_QUANTITY:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail={"code": "INVALID_QUANTITY", "message": "Quantity is outside the allowed range."},
@@ -127,14 +164,30 @@ async def create_hold(event_id: UUID, user_id: UUID, quantity: int, ttl_seconds:
             )
 
         # 4. Inventory check
-        await _inventory_check(session, event, quantity, now)
+        await _inventory_check(session, event, requested_quantity, now)
+        occupied = await _occupied_seats(session, event_id, now, event.capacity)
+        if requested_seats:
+            invalid = [label for label in requested_seats if (seat_index(label) is None or seat_index(label) >= event.capacity)]
+            if invalid:
+                raise HTTPException(status_code=422, detail={"code": "INVALID_SEAT", "message": "One or more selected seats do not exist for this event."})
+            if set(requested_seats) & occupied:
+                raise HTTPException(status_code=409, detail={"code": "SEATS_UNAVAILABLE", "message": "One or more selected seats were just reserved. Refresh the seat map and try again."})
+        else:
+            requested_seats = []
+            for index in range(event.capacity):
+                label = seat_label(index)
+                if label not in occupied:
+                    requested_seats.append(label)
+                    if len(requested_seats) == requested_quantity:
+                        break
 
         # 5. Create the hold
         expires_at = now + timedelta(seconds=ttl)
         hold = await hold_repo.create(
             event_id=event_id,
             user_id=user_id,
-            quantity=quantity,
+            quantity=requested_quantity,
+            seat_numbers=requested_seats,
             status="ACTIVE",
             created_at=now,
             expires_at=expires_at,
@@ -243,7 +296,10 @@ async def confirm_hold(
                     raise IdempotencyConflictError()
                 # Same key + same request: return stored booking (retry after lost response)
                 stored_booking = await booking_repo.get_by_id(existing.response_body["id"])
-                return BookingOut.model_validate(stored_booking)
+                stored_hold = await hold_repo.get_by_id(stored_booking.hold_id)
+                return BookingOut.model_validate(stored_booking).model_copy(
+                    update={"seat_numbers": stored_hold.seat_numbers}
+                )
 
         # A replay of an already successful request above always returns its original
         # booking. New confirmations must still target a bookable event.
@@ -284,7 +340,10 @@ async def confirm_hold(
 
         # Idempotency record committed atomically with the booking
         if idempotency_key:
-            response_body = BookingOut.model_validate(booking).model_dump()
+            booking_response = BookingOut.model_validate(booking).model_copy(
+                update={"seat_numbers": hold.seat_numbers}
+            )
+            response_body = booking_response.model_dump()
             response_body = _jsonify(response_body)
             await idem_repo.create(
                 user_id=user_id,
@@ -295,7 +354,7 @@ async def confirm_hold(
                 created_at=now,
             )
 
-        return BookingOut.model_validate(booking)
+        return booking_response
 
     try:
         return await _run_in_txn(fn, session)
@@ -315,7 +374,10 @@ async def confirm_hold(
             )
             if stored is None:
                 raise RuntimeError("Committed idempotency record has no booking")
-            return BookingOut.model_validate(stored)
+            recovered_hold = await HoldRepository(recovery_session).get_by_id(stored.hold_id)
+            return BookingOut.model_validate(stored).model_copy(
+                update={"seat_numbers": recovered_hold.seat_numbers}
+            )
 
         try:
             if session is not None:
@@ -369,7 +431,10 @@ async def cancel_booking(booking_id: UUID, user_id: UUID, session: AsyncSession 
             raise InvalidTransitionError(f"Booking is already {booking.status}")
 
         await booking_repo.cancel(booking, now)
-        return BookingOut.model_validate(booking)
+        hold = await hold_repo.get_by_id(booking.hold_id)
+        return BookingOut.model_validate(booking).model_copy(
+            update={"seat_numbers": hold.seat_numbers}
+        )
 
     try:
         return await _run_in_txn(fn, session)
@@ -415,7 +480,7 @@ async def get_user_hold(session: AsyncSession, hold_id: UUID, user_id: UUID) -> 
 async def get_user_booking(session: AsyncSession, booking_id: UUID, user_id: UUID) -> BookingOut:
     """Return one booking only when it belongs to the authenticated user."""
     result = await session.execute(
-        select(Booking, Event.title, Event.starts_at, Hold.expires_at)
+        select(Booking, Event.title, Event.starts_at, Hold.expires_at, Hold.seat_numbers)
         .join(Event, Event.id == Booking.event_id)
         .join(Hold, Hold.id == Booking.hold_id)
         .where(Booking.id == booking_id, Booking.user_id == user_id)
@@ -426,9 +491,9 @@ async def get_user_booking(session: AsyncSession, booking_id: UUID, user_id: UUI
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "BOOKING_NOT_FOUND", "message": "Booking not found."},
         )
-    booking, event_title, event_starts_at, expires_at = row
+    booking, event_title, event_starts_at, expires_at, seat_numbers = row
     return BookingOut.model_validate(booking).model_copy(
-        update={"event_title": event_title, "event_starts_at": event_starts_at, "expires_at": expires_at}
+        update={"event_title": event_title, "event_starts_at": event_starts_at, "expires_at": expires_at, "seat_numbers": seat_numbers}
     )
 
 
@@ -464,6 +529,7 @@ async def get_availability(session: AsyncSession, event_id: UUID) -> Availabilit
             active_holds=inventory.active_holds,
             confirmed_bookings=inventory.confirmed_bookings,
             available=inventory.available,
+            occupied_seats=sorted(await _occupied_seats(s, event_id, now, event.capacity)),
         )
     try:
         if session.in_transaction():
@@ -503,7 +569,7 @@ async def list_user_holds(session: AsyncSession, user_id: UUID):
 
 async def list_user_bookings(session: AsyncSession, user_id: UUID):
     result = await session.execute(
-        select(Booking, Event.title, Event.starts_at, Hold.expires_at)
+            select(Booking, Event.title, Event.starts_at, Hold.expires_at, Hold.seat_numbers)
         .join(Event, Event.id == Booking.event_id)
         .join(Hold, Hold.id == Booking.hold_id)
         .where(Booking.user_id == user_id)
@@ -511,8 +577,8 @@ async def list_user_bookings(session: AsyncSession, user_id: UUID):
     )
     return [
         BookingOut.model_validate(booking).model_copy(
-            update={"event_title": event_title, "event_starts_at": event_starts_at, "expires_at": expires_at}
+            update={"event_title": event_title, "event_starts_at": event_starts_at, "expires_at": expires_at, "seat_numbers": seat_numbers}
         )
-        for booking, event_title, event_starts_at, expires_at in result.all()
+        for booking, event_title, event_starts_at, expires_at, seat_numbers in result.all()
     ]
 

@@ -13,7 +13,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 from app.services.auth import register_user
 from app.services.event import create_event, update_event
 from app.services.reservation import (
-    create_hold, cancel_hold, confirm_hold, cancel_booking,
+    create_hold, cancel_hold, confirm_hold, cancel_booking, get_availability,
 )
 from app.schemas.auth import UserRegister
 from app.schemas.event import EventCreate, EventUpdate
@@ -229,6 +229,43 @@ async def test_cancellation_vs_expiration(session, clean_db):
 
     inv = await _invariant(session, event.id)
     assert inv["active_holds"] + inv["confirmed_bookings"] <= inv["capacity"]
+
+
+async def test_selected_seats_are_persisted_locked_and_released(session, clean_db):
+    organizer = await _make_user("org_seatmap@example.com", "ORGANIZER")
+    event = await _make_event(session, organizer.id, "Seat map event", capacity=20)
+    user_a = await _make_user("seatmap_a@example.com")
+    user_b = await _make_user("seatmap_b@example.com")
+
+    hold_a = await create_hold(event.id, user_a.id, 1, 120, seat_numbers=["A1"])
+    assert hold_a.seat_numbers == ["A1"]
+    with pytest.raises(HTTPException) as conflict:
+        await create_hold(event.id, user_b.id, 1, 120, seat_numbers=["A1"])
+    assert conflict.value.status_code == 409
+
+    availability = await get_availability(session, event.id)
+    assert availability.occupied_seats == ["A1"]
+
+    booking = await confirm_hold(hold_a.id, user_a.id, "seatmap-key", f"confirm:{hold_a.id}:{user_a.id}")
+    assert booking.seat_numbers == ["A1"]
+    with pytest.raises(HTTPException) as conflict:
+        await create_hold(event.id, user_b.id, 1, 120, seat_numbers=["A1"])
+    assert conflict.value.status_code == 409
+
+    await cancel_booking(booking.id, user_a.id)
+    new_hold = await create_hold(event.id, user_b.id, 1, 120, seat_numbers=["A1"])
+    assert new_hold.seat_numbers == ["A1"]
+
+
+async def test_legacy_quantity_hold_gets_a_real_seat_label(session, clean_db):
+    organizer = await _make_user("org_legacy_seat@example.com", "ORGANIZER")
+    event = await _make_event(session, organizer.id, "Legacy seat assignment", capacity=12)
+    first_user = await _make_user("legacy_seat_a@example.com")
+    second_user = await _make_user("legacy_seat_b@example.com")
+    first = await create_hold(event.id, first_user.id, 2, 120)
+    second = await create_hold(event.id, second_user.id, 1, 120)
+    assert first.seat_numbers == ["A1", "A2"]
+    assert second.seat_numbers == ["A3"]
 
 
 async def test_concurrent_expiration_and_cancellation_release_once(session, clean_db):

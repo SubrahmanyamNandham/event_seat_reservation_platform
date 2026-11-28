@@ -43,3 +43,4 @@ class AvailabilityOut(BaseModel):
     active_holds: int
     confirmed_bookings: int
     available: int
+    occupied_seats: list[str] = Field(default_factory=list)

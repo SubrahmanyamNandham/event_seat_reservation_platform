@@ -10,6 +10,11 @@ available = capacity - active_holds - confirmed_bookings
 Both `active_holds` and `confirmed_bookings` are computed inside a transaction that holds an
 event-level row lock. Inventory is never a cached counter column.
 
+Selected seat labels are stored with each hold. The availability endpoint reports occupied labels
+from unexpired active holds and confirmed bookings. A new hold checks each requested label while
+holding the same event-row lock used by the aggregate capacity check. Cancellation and expiration
+remove labels from the occupied set; confirming a hold transfers the same labels to its booking.
+
 ## The lock protocol (every inventory-changing endpoint)
 
 1. `BEGIN`

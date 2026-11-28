@@ -32,6 +32,7 @@ async def create_hold_endpoint(
         quantity=payload.quantity,
         ttl_seconds=payload.ttl_seconds,
         session=db,
+        seat_numbers=payload.seat_numbers,
     )
 
 

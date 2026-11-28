@@ -10,6 +10,7 @@ for seat allocation; the browser never decides whether a reservation can succeed
 
 - Register, sign in, and view an account profile.
 - Discover published events and view current capacity and availability.
+- Select exact seats from a live cinema-style map; holds and bookings retain their seat labels.
 - Create, update, and manage events with an organizer account.
 - Hold seats for a configurable period, then confirm or cancel the hold.
 - Review personal holds and booking history, including cancelled and expired reservations.
@@ -28,8 +29,9 @@ booking counts while its status is `CONFIRMED`.
 
 Every inventory-changing operation locks the event row inside a PostgreSQL transaction. It reads
 database wall time after acquiring that lock, expires due holds, recalculates inventory, validates
-the operation, and commits the state change. This serializes competing claims for the same event
-without relying on process-local locks or a cached inventory counter.
+aggregate inventory and requested seat IDs, and commits the state change. This serializes competing
+claims for the same event without relying on process-local locks or a cached inventory counter.
+The availability endpoint reports occupied seat labels so the map can disable held or booked seats.
 
 Confirmation requires an `Idempotency-Key`. The booking, hold transition, and stored response are
 committed atomically. Retrying the same key and request returns the original booking. Reusing a key
