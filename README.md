@@ -199,12 +199,13 @@ The build runs strict TypeScript checking before Vite produces production assets
 Testing Library cover the hold countdown's timing, expiry callback, and interval cleanup. The
 Playwright full-stack journey uses Chromium, the real FastAPI server, and PostgreSQL.
 
-**Latest recorded verification:** 27 backend tests passed against the local PostgreSQL test
-database; Alembic upgrade and Python compilation also completed. The frontend strict typecheck,
-production build, and 3 countdown component tests passed. A Chromium full-stack journey also passed:
-organizer event creation, customer registration, event browsing, hold creation, confirmation,
-same-key retry, booking cancellation, and inventory reconciliation against a disposable PostgreSQL
-database. Production dependencies are split into smaller chunks; the build has no chunk-size warning.
+**Latest recorded verification:** 29 backend tests passed against the local PostgreSQL test
+database. The frontend strict typecheck, production build, and 3 countdown component tests passed.
+A Chromium full-stack journey passed against PostgreSQL: organizer event creation, customer
+registration, browsing, selecting and holding a seat, confirmation, same-key retry, booking
+cancellation, and inventory reconciliation. The seat map was also checked in the running browser;
+the selected seat became unavailable to the next request and returned to inventory after release.
+Production dependencies are split into smaller chunks, with no chunk-size warning.
 
 See [Testing](docs/TESTING.md) for the covered concurrency and authorization scenarios.
 

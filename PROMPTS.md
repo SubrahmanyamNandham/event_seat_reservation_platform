@@ -116,10 +116,23 @@ match the live UI; Chromium exposed both, and the selectors were corrected. The 
 also mapped PostgreSQL to port 5432 while `conftest.py` still hard-coded 5433; the test fixture now
 uses `TEST_DATABASE_URL`, with CI pointing it at the dedicated test database.
 
-**Verification:** 27 backend tests passed against local PostgreSQL. The Chromium end-to-end journey
-passed against a separate disposable PostgreSQL database. Frontend typecheck, production build, and
-3 countdown tests passed. Docker and public deployment remain unverified because Docker and hosting
-credentials are unavailable in this environment.
+**Verification at that point:** 27 backend tests passed against local PostgreSQL. The Chromium
+end-to-end journey passed against a separate disposable PostgreSQL database. Frontend typecheck,
+production build, and 3 countdown tests passed. Docker and public deployment were unverified.
+
+**Commit:** Not created. The user will commit manually.
+
+## 2026-11-28 — Seat selection and inventory display
+
+**Asked:** Replace quantity-only booking with a cinema-style seat selection flow.
+
+**Implemented:** Added backend persistence and validation for seat labels on holds, exposed occupied
+seat labels through availability, and built a paginated seat map that reflects live server inventory.
+Booking history shows the seats associated with each reservation.
+
+**Verification:** The PostgreSQL backend suite passed with **29 tests**. Frontend typecheck, build,
+and 3 countdown tests passed. A Chromium flow selected seat A1, confirmed that the backend marked
+only A1 occupied, released the hold, and confirmed that availability returned to its original value.
 
 **Commit:** Not created. The user will commit manually.
 

@@ -36,6 +36,32 @@ PostgreSQL 18 dev cluster is provisioned at `d:\Event_reservation_platform\.dev\
 - Before `docker compose up`, set `POSTGRES_PASSWORD`, a Compose-network `DATABASE_URL`, a unique
   `JWT_SECRET` with at least 32 characters, and explicit `CORS_ORIGINS`.
 
+## Public release checklist
+
+This repository is prepared for deployment, but no public URL is configured or verified. Complete
+these steps in the hosting accounts before describing the application as publicly deployed:
+
+1. Create a managed PostgreSQL database and set the backend `DATABASE_URL` using the provider's
+   internal connection URL. Keep credentials in the backend host's secret settings.
+2. Create an API service from `backend/Dockerfile`. Set `JWT_SECRET` to a newly generated value of
+   at least 32 characters, `ENVIRONMENT=production`, `LOG_LEVEL=info`, and
+   `CORS_ORIGINS` to the exact frontend origin. Set the service health check to `/ready`.
+3. Configure the API service's release/pre-deploy command as `alembic upgrade head`, then start it
+   with `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+4. Create a separate worker service from `backend/Dockerfile` with command
+   `python -m app.workers.expiration_worker`. Give it the same database URL and expiration worker
+   settings as the API.
+5. Create a frontend static site from `frontend/`: install with `npm ci`, build with `npm run
+   build`, and publish `dist/`. Set `VITE_API_URL` to the public API origin at build time. Configure
+   SPA fallback routing to `index.html`.
+6. Update the API's `CORS_ORIGINS` with the final frontend origin. Provision the first organizer
+   through a secured backend shell using `python -m app.cli.create_organizer`.
+7. Verify `/health` and `/ready`, then use the public site to register a user, browse an event,
+   hold seats, confirm with a retry, cancel, and confirm availability is restored.
+
+Do not put `DATABASE_URL` or `JWT_SECRET` in frontend settings. Public deployment remains a manual
+step because it requires the owner's hosting accounts and authorization to publish this code.
+
 ## Environment variables
 
 `DATABASE_URL`, `JWT_SECRET`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `HOLD_TTL_SECONDS`
